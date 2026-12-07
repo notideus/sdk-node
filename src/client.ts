@@ -159,11 +159,17 @@ export class ApiClient {
     let code = 'unknown_error';
     let message = response.statusText || `HTTP ${response.status}`;
     let reason: string | undefined;
+    let fields: Record<string, string> | undefined;
+    let issues: string[] | undefined;
     try {
-      const parsed = (await response.json()) as { error?: { code?: string; message?: string; reason?: string } };
+      const parsed = (await response.json()) as {
+        error?: { code?: string; message?: string; reason?: string; fields?: unknown; issues?: unknown };
+      };
       if (parsed.error?.code) code = parsed.error.code;
       if (parsed.error?.message) message = parsed.error.message;
       if (typeof parsed.error?.reason === 'string') reason = parsed.error.reason;
+      fields = parseFields(parsed.error?.fields);
+      issues = parseIssues(parsed.error?.issues);
     } catch {
       // non-JSON error body — keep the defaults
     }
@@ -173,9 +179,29 @@ export class ApiClient {
       message,
       status: response.status,
       retryAfter: retryAfterHeader ? Number(retryAfterHeader) : undefined,
-      reason
+      reason,
+      fields,
+      issues
     });
   }
+}
+
+// parseFields keeps the envelope's `fields` (request field -> error code)
+// when it is an object of strings; anything else is ignored.
+function parseFields(value: unknown): Record<string, string> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const fields: Record<string, string> = {};
+  for (const [key, code] of Object.entries(value)) {
+    if (typeof code === 'string') fields[key] = code;
+  }
+  return fields;
+}
+
+// parseIssues keeps the envelope's `issues` (broadcast launch checks) when it
+// is an array; non-string entries are dropped.
+function parseIssues(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((issue): issue is string => typeof issue === 'string');
 }
 
 const CONTENT_DISPOSITION_FILENAME = /filename="?([^";]+)"?/;

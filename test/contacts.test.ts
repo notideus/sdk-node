@@ -11,6 +11,7 @@ const contactFixture = {
   email: 'jane@example.com',
   status: 'subscribed',
   properties: { plan: 'pro' },
+  list_ids: ['0d2e'],
   subscribed_topic_ids: ['7b1c'],
   created_at: '2026-09-10T12:00:00Z',
   updated_at: '2026-09-10T12:00:00Z'
@@ -37,12 +38,20 @@ describe('contacts', () => {
     const contact = await notideus.contacts.create({
       email: 'jane@example.com',
       properties: { plan: 'pro' },
+      list_ids: ['0d2e'],
       topic_ids: ['7b1c']
     });
     expect(contact.status).toBe('subscribed');
+    expect(contact.list_ids).toEqual(['0d2e']);
     expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].url).toBe('https://api.notideus.io/v1/contacts');
     const body = JSON.parse(calls[0].init.body as string);
-    expect(body).toEqual({ email: 'jane@example.com', properties: { plan: 'pro' }, topic_ids: ['7b1c'] });
+    expect(body).toEqual({
+      email: 'jane@example.com',
+      properties: { plan: 'pro' },
+      list_ids: ['0d2e'],
+      topic_ids: ['7b1c']
+    });
   });
 
   it('gets a contact by email, URL-encoding the path segment', async () => {
@@ -62,6 +71,16 @@ describe('contacts', () => {
     expect(JSON.parse(calls[0].init.body as string)).toEqual({ properties: { plan: 'scale' } });
   });
 
+  it('updates list memberships and clears them with an empty array', async () => {
+    const { calls } = mockFetch(() => jsonResponse(200, contactFixture));
+    const notideus = new Notideus('k');
+    await notideus.contacts.update('jane@example.com', { list_ids: ['0d2e', '9a1f'] });
+    await notideus.contacts.update('jane@example.com', { list_ids: [] });
+    expect(calls[0].init.method).toBe('PATCH');
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ list_ids: ['0d2e', '9a1f'] });
+    expect(JSON.parse(calls[1].init.body as string)).toEqual({ list_ids: [] });
+  });
+
   it('deletes a contact and resolves undefined on 204', async () => {
     const { calls } = mockFetch(() => new Response(null, { status: 204 }));
     const notideus = new Notideus('k');
@@ -74,12 +93,18 @@ describe('contacts', () => {
       jsonResponse(200, { data: [{ index: 0, id: '3fa8' }, { index: 1, error: { code: 'bad_request', message: 'invalid email' } }] })
     );
     const notideus = new Notideus('k');
-    const results = await notideus.contacts.bulk([{ email: 'jane@example.com' }, { email: 'not-an-email' }]);
+    const results = await notideus.contacts.bulk([
+      { email: 'jane@example.com', list_ids: ['0d2e'] },
+      { email: 'not-an-email' }
+    ]);
     expect(results[0]).toEqual({ index: 0, id: '3fa8' });
     expect(results[1]).toMatchObject({ index: 1, error: { code: 'bad_request' } });
+    expect(calls[0].init.method).toBe('POST');
     expect(calls[0].url).toBe('https://api.notideus.io/v1/contacts/bulk');
     const body = JSON.parse(calls[0].init.body as string);
-    expect(body.contacts).toHaveLength(2);
+    expect(body).toEqual({
+      contacts: [{ email: 'jane@example.com', list_ids: ['0d2e'] }, { email: 'not-an-email' }]
+    });
   });
 
   it('unsubscribes a contact and returns it', async () => {

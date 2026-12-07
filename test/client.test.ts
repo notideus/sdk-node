@@ -80,6 +80,77 @@ describe('ApiClient', () => {
     expect(err.reason).toBe('spam complaints');
   });
 
+  it('parses validation fields from the error envelope', async () => {
+    mockFetch(() =>
+      jsonResponse(400, {
+        error: {
+          code: 'invalid_segment',
+          fields: { 'conditions[1].operator': 'invalid' },
+          message: 'operator "starts_with" is not supported for field "properties.plan"'
+        }
+      })
+    );
+    const client = new ApiClient({ apiKey: 'k', maxRetries: 0 });
+    const err: NotideusError = (await client
+      .request('POST', '/v1/segments', { body: {} })
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(err.code).toBe('invalid_segment');
+    expect(err.fields).toEqual({ 'conditions[1].operator': 'invalid' });
+    expect(err.issues).toBeUndefined();
+  });
+
+  it('parses launch-check issues from the error envelope', async () => {
+    mockFetch(() =>
+      jsonResponse(422, {
+        error: {
+          code: 'broadcast_not_ready',
+          message: 'the broadcast cannot be sent yet: no_audience, sender_domain_unverified',
+          issues: ['no_audience', 'sender_domain_unverified']
+        }
+      })
+    );
+    const client = new ApiClient({ apiKey: 'k', maxRetries: 0 });
+    const err: NotideusError = (await client
+      .request('POST', '/v1/broadcasts/b1/send')
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(err.code).toBe('broadcast_not_ready');
+    expect(err.issues).toEqual(['no_audience', 'sender_domain_unverified']);
+    expect(err.fields).toBeUndefined();
+  });
+
+  it('leaves fields and issues undefined when absent, and ignores malformed ones', async () => {
+    mockFetch(() => jsonResponse(404, { error: { code: 'list_not_found', message: 'list not found' } }));
+    const client = new ApiClient({ apiKey: 'k', maxRetries: 0 });
+    const plain: NotideusError = (await client
+      .request('POST', '/v1/lists/x/contacts', { body: {} })
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(plain.fields).toBeUndefined();
+    expect(plain.issues).toBeUndefined();
+
+    mockFetch(() =>
+      jsonResponse(400, {
+        error: { code: 'bad_request', message: 'bad', fields: ['name'], issues: 'no_audience' }
+      })
+    );
+    const malformed: NotideusError = (await client
+      .request('POST', '/v1/lists', { body: {} })
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(malformed.code).toBe('bad_request');
+    expect(malformed.fields).toBeUndefined();
+    expect(malformed.issues).toBeUndefined();
+
+    mockFetch(() =>
+      jsonResponse(400, {
+        error: { code: 'bad_request', message: 'bad', fields: { name: 'required', n: 1 }, issues: ['no_audience', 2] }
+      })
+    );
+    const mixed: NotideusError = (await client
+      .request('POST', '/v1/lists', { body: {} })
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(mixed.fields).toEqual({ name: 'required' });
+    expect(mixed.issues).toEqual(['no_audience']);
+  });
+
   it('parses Retry-After on 429', async () => {
     mockFetch(() =>
       jsonResponse(429, { error: { code: 'rate_limited', message: 'slow down' } }, { 'Retry-After': '7' })
