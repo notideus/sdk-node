@@ -34,4 +34,19 @@ describe('NotideusError', () => {
     const noReason = new NotideusError({ code: 'unauthorized', message: 'bad key', status: 401 });
     expect(noReason.reason).toBeUndefined();
   });
+
+  it('carries optional validation fields and launch-check issues', () => {
+    const err = new NotideusError({
+      code: 'broadcast_not_ready',
+      message: 'the broadcast cannot be sent yet: no_audience',
+      status: 422,
+      fields: { from: 'required' },
+      issues: ['no_audience']
+    });
+    expect(err.fields).toEqual({ from: 'required' });
+    expect(err.issues).toEqual(['no_audience']);
+    const bare = new NotideusError({ code: 'unauthorized', message: 'bad key', status: 401 });
+    expect(bare.fields).toBeUndefined();
+    expect(bare.issues).toBeUndefined();
+  });
 });

@@ -74,19 +74,188 @@ Top-level payload fields fill matching template variables (for example `{{first_
 ### Contacts
 
 ```ts
-await notideus.contacts.create({ email, properties?, topic_ids? });
+await notideus.contacts.create({ email, properties?, list_ids?, topic_ids? });
 await notideus.contacts.get('jane@example.com');
 await notideus.contacts.update('jane@example.com', { properties: { plan: 'pro' } });
+await notideus.contacts.update('jane@example.com', { list_ids: [listId] }); // replaces memberships
+await notideus.contacts.update('jane@example.com', { list_ids: [] });       // removes from every list
 await notideus.contacts.delete('jane@example.com');
 await notideus.contacts.unsubscribe('jane@example.com');
 await notideus.contacts.resubscribe('jane@example.com');
-await notideus.contacts.bulk([{ email, properties? }, …]); // up to 1000
+await notideus.contacts.bulk([{ email, properties?, list_ids? }, …]); // up to 1000
 
 const page = await notideus.contacts.list({ limit: 100, status: 'subscribed' });
 if (page.next_cursor) {
   const next = await notideus.contacts.list({ cursor: page.next_cursor });
 }
 ```
+
+Every contact carries `list_ids`, the [lists](#lists) it belongs to. On
+`create` it adds the new contact to those lists; on `update` it **replaces**
+the memberships (`[]` clears them); on `bulk` it only **adds** memberships, so
+an upsert never takes a contact out of a list. A `list_ids` entry that is not
+one of your lists fails with 400 `list_not_found` (per item on `bulk`).
+
+### Lists
+
+A list is a set of contacts you pick one by one. Reads need `contacts:read`,
+changes need `contacts:write`.
+
+```ts
+const lists = await notideus.lists.list(); // every list, no pagination
+const list = await notideus.lists.create({ name: 'Beta testers' }); // 409 list_exists on a duplicate name
+await notideus.lists.get(list.id);         // { id, name, contact_count, created_at }
+await notideus.lists.update(list.id, { name: 'Early access' });
+await notideus.lists.delete(list.id);      // contacts are kept
+
+const members = await notideus.lists.listContacts(list.id, { limit: 100, status: 'subscribed' }); // { data, next_cursor? }
+
+// Adds existing contacts (up to 1000), one result per address — same shape as contacts.bulk.
+const results = await notideus.lists.addContacts(list.id, ['ada@example.com', 'nobody@example.com']);
+// [{ index: 0, id: '…' }, { index: 1, error: { code: 'contact_not_found', … } }]
+
+await notideus.lists.removeContact(list.id, 'ada@example.com'); // the contact is kept
+```
+
+To create contacts and add them to a list in one call, use
+`contacts.create` or `contacts.bulk` with `list_ids`.
+
+### Segments
+
+A segment is an audience defined by rules, evaluated live each time it is
+read or a broadcast goes out. Reads need `contacts:read`, changes need
+`contacts:write`.
+
+```ts
+const segment = await notideus.segments.create({
+  name: 'Pro customers in France',
+  match: 'all', // or 'any'; default 'all'
+  conditions: [
+    { field: 'properties.plan', operator: 'equals', value: 'pro' },
+    { field: 'properties.country', operator: 'equals', value: 'FR' }
+  ]
+});
+
+const segments = await notideus.segments.list();      // every segment, without counts
+const current = await notideus.segments.get(segment.id);
+console.log(current.contact_count, current.subscribed_count); // counted now, only on get()
+
+await notideus.segments.update(segment.id, { name, match?, conditions }); // replaces the whole definition
+await notideus.segments.delete(segment.id); // also removed from draft/scheduled broadcasts
+const matching = await notideus.segments.listContacts(segment.id, { limit: 100 }); // { data, next_cursor? }
+```
+
+A segment has 1 to 20 conditions `{ field, operator, value? }`; `value` is
+always a string and is omitted for `exists` / `not_exists`.
+
+| `field` | Operators |
+|---|---|
+| `email` | `equals`, `not_equals`, `contains`, `not_contains`, `exists`, `not_exists` |
+| `properties.<key>` | the six above, plus `greater_than`, `greater_or_equal`, `less_than`, `less_or_equal` (numeric) |
+| `status` | `equals`, `not_equals` |
+| `created_at` | `greater_than`, `greater_or_equal`, `less_than`, `less_or_equal` (RFC 3339 value) |
+| `lists` | `contains`, `not_contains` (a list id) |
+| `topics` | `contains`, `not_contains` (a topic id) |
+
+An invalid definition throws 400 `invalid_segment`, with `err.fields` naming
+the faulty part (`{ 'conditions[0].operator': 'invalid' }`).
+
+### Broadcasts
+
+A broadcast is a marketing email sent to any mix of lists, segments and
+topics. Each contact gets it once, and only while `subscribed`. Three scopes
+split the lifecycle:
+
+| Scope | Allows |
+|---|---|
+| `broadcasts:read` | `list`, `get`, `stats` |
+| `broadcasts:write` | `create`, `update` and `delete` drafts |
+| `broadcasts:send` | `send`, `schedule` (including `create` with `scheduled_at`), `unschedule`, `cancel`, `test`; `update` or `delete` a scheduled broadcast |
+
+```ts
+const broadcast = await notideus.broadcasts.create({
+  name?, subject?, from?, reply_to?, html? /* or template_id? */,
+  list_ids?, segment_ids?, topic_ids?, track_opens?, track_clicks?,
+  scheduled_at? // string or Date: created already scheduled
+});
+const page = await notideus.broadcasts.list({ status: 'draft', limit: 50 }); // { data, next_cursor? }
+await notideus.broadcasts.get(broadcast.id);
+await notideus.broadcasts.update(broadcast.id, { subject: 'New subject', segment_ids: [] }); // only the fields given
+await notideus.broadcasts.update(broadcast.id, { reply_to: null });  // null clears reply_to, html or template_id
+await notideus.broadcasts.delete(broadcast.id);                      // drafts and scheduled broadcasts only
+
+await notideus.broadcasts.test(broadcast.id, ['you@acme.com']);      // up to 5 addresses, [Test] subject
+await notideus.broadcasts.send(broadcast.id);                        // 202, status 'sending'
+await notideus.broadcasts.schedule(broadcast.id, new Date('2030-01-15T09:00:00Z')); // or an RFC 3339 string
+await notideus.broadcasts.unschedule(broadcast.id);                  // back to draft
+await notideus.broadcasts.cancel(broadcast.id);
+
+const stats = await notideus.broadcasts.stats(broadcast.id);
+console.log(stats.delivered, stats.open_rate, stats.links, stats.daily);
+```
+
+`send`, `schedule` and a `create` with `scheduled_at` run a launch check
+first. Without a `subject` or `from` they throw 422 `broadcast_incomplete`
+(`err.fields` names them); otherwise any failing check throws 422
+`broadcast_not_ready` with `err.issues`: `no_audience` (no list, segment or
+topic), `sender_domain_unverified` (`from` is not on a verified domain),
+`content_empty`, `missing_unsubscribe_link` (the content must contain
+`{{unsubscribe_url}}`) or `template_deleted`. Dates are sent as RFC 3339 UTC
+timestamps.
+
+#### Example: from contacts to a sent campaign
+
+```ts
+import { Notideus, NotideusError } from 'notideus';
+
+const notideus = new Notideus(process.env.NOTIDEUS_API_KEY);
+
+// 1. A list for the people who joined the beta.
+const beta = await notideus.lists.create({ name: 'Beta testers' });
+
+// 2. Upsert contacts straight into it (list_ids only adds memberships).
+const results = await notideus.contacts.bulk([
+  { email: 'ada@example.com', properties: { first_name: 'Ada', plan: 'pro', country: 'FR' }, list_ids: [beta.id] },
+  { email: 'grace@example.com', properties: { first_name: 'Grace', plan: 'free', country: 'US' }, list_ids: [beta.id] }
+]);
+for (const item of results) {
+  if ('error' in item) console.error(item.index, item.error.code);
+}
+
+// 3. A rule-based audience on top.
+const proFrance = await notideus.segments.create({
+  name: 'Pro customers in France',
+  conditions: [
+    { field: 'properties.plan', operator: 'equals', value: 'pro' },
+    { field: 'properties.country', operator: 'equals', value: 'FR' }
+  ]
+});
+
+// 4. A broadcast targeting both — each contact still receives it once.
+const broadcast = await notideus.broadcasts.create({
+  name: 'December newsletter',
+  subject: "What's new in December",
+  from: 'Acme <news@acme.com>',
+  html: '<p>Hello {{first_name}}</p><p><a href="{{unsubscribe_url}}">Unsubscribe</a></p>',
+  list_ids: [beta.id],
+  segment_ids: [proFrance.id]
+});
+
+// 5. Send it now.
+try {
+  const sending = await notideus.broadcasts.send(broadcast.id);
+  console.log(sending.status); // 'sending'
+} catch (err) {
+  if (err instanceof NotideusError && err.code === 'broadcast_not_ready') {
+    console.error('not ready:', err.issues); // e.g. ['sender_domain_unverified']
+  } else {
+    throw err;
+  }
+}
+```
+
+This needs a key with `contacts:write`, `broadcasts:write` and
+`broadcasts:send` (or `full`).
 
 ### Webhooks
 
@@ -142,6 +311,11 @@ try {
   }
 }
 ```
+
+Validation errors may carry `err.fields` (request field → error code, e.g.
+`{ 'conditions[0].operator': 'invalid' }` on `invalid_segment`), and
+`broadcast_not_ready` carries `err.issues` (the failing launch checks). Both
+are `undefined` when the API does not send them.
 
 Batch sends never throw per item — inspect the results instead:
 
