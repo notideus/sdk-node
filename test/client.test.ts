@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { NotideusError } from '../src/errors.js';
 import { jsonResponse, mockFetch } from './helpers/mock-fetch.js';
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,7 +26,7 @@ describe('ApiClient', () => {
     expect(calls[0].init.body).toBe(JSON.stringify({ subject: 'Hi' }));
     const headers = calls[0].init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer nt_live_test');
-    expect(headers['User-Agent']).toBe('notideus-node/0.1.0');
+    expect(headers['User-Agent']).toBe(`notideus-node/${pkg.version}`);
     expect(headers['Content-Type']).toBe('application/json');
   });
 

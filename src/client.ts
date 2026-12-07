@@ -2,7 +2,7 @@ import { NotideusError } from './errors.js';
 
 const DEFAULT_BASE_URL = 'https://api.notideus.io';
 const DEFAULT_TIMEOUT_MS = 30_000;
-const VERSION = '0.1.0';
+const VERSION = '2.1.0';
 
 export interface ClientOptions {
   apiKey?: string;
