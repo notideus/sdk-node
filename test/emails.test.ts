@@ -42,6 +42,30 @@ describe('emails', () => {
     expect(headers.Authorization).toBe('Bearer nt_live_k');
   });
 
+  it('sends attachments as base64 in the request body', async () => {
+    const { calls } = mockFetch(() => jsonResponse(201, { id: '9c2e', status: 'queued' }));
+    const notideus = new Notideus('nt_live_k');
+    await notideus.emails.send({
+      from: 'Acme Inc <noreply@acme.com>',
+      to: ['jane@example.com'],
+      subject: 'Your invoice',
+      html: '<p>Attached.</p>',
+      attachments: [
+        {
+          filename: 'facture.pdf',
+          content: Buffer.from('%PDF-1.4').toString('base64'),
+          content_type: 'application/pdf'
+        },
+        { filename: 'notes.txt', content: 'aGVsbG8=' }
+      ]
+    });
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(body.attachments).toEqual([
+      { filename: 'facture.pdf', content: 'JVBERi0xLjQ=', content_type: 'application/pdf' },
+      { filename: 'notes.txt', content: 'aGVsbG8=' }
+    ]);
+  });
+
   it('maps the 200 idempotent replay to the original email', async () => {
     mockFetch(() => jsonResponse(200, { id: 'same-id', idempotency_key: 'req-123' }));
     const notideus = new Notideus('nt_live_k');

@@ -33,7 +33,7 @@ export type {
   ListContactsResponse,
   UpdateContactParams
 } from './types/contact.js';
-export type { Email, SendEmailParams } from './types/email.js';
+export type { Email, EmailAttachment, SendEmailParams } from './types/email.js';
 export type { AutomationEvent, SendEventParams, SendEventResult } from './types/event.js';
 export type {
   CreateInboundRouteParams,

@@ -1,3 +1,16 @@
+/**
+ * A file attached to a send. At most 10 per email and 10 MiB of decoded bytes
+ * in total; each file must be non-empty.
+ */
+export interface EmailAttachment {
+  /** Base name of the file (1-255 chars, no path separators), e.g. `facture.pdf`. */
+  filename: string;
+  /** Standard base64 of the file's bytes, e.g. `readFileSync(path).toString('base64')`. */
+  content: string;
+  /** MIME type; derived from the filename extension when omitted. */
+  content_type?: string;
+}
+
 export interface SendEmailParams {
   from: string;
   to: string[];
@@ -8,6 +21,7 @@ export interface SendEmailParams {
   text?: string;
   headers?: Record<string, string>;
   reply_to?: string;
+  attachments?: EmailAttachment[];
   template_id?: string | null;
   variables?: Record<string, string>;
   tags?: string[];

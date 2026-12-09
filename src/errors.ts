@@ -12,6 +12,12 @@ export interface NotideusErrorOptions {
   fields?: Record<string, string>;
   /** Failing launch checks, present on broadcast_not_ready errors. */
   issues?: string[];
+  /**
+   * The rejected file of an attachment error (blocked_type, empty, invalid_filename,
+   * invalid_content, too_large): its filename and 0-based position in `attachments`.
+   */
+  filename?: string;
+  index?: number;
 }
 
 export class NotideusError extends Error {
@@ -21,6 +27,8 @@ export class NotideusError extends Error {
   readonly reason?: string;
   readonly fields?: Record<string, string>;
   readonly issues?: string[];
+  readonly filename?: string;
+  readonly index?: number;
 
   constructor(options: NotideusErrorOptions) {
     super(options.message);
@@ -31,5 +39,7 @@ export class NotideusError extends Error {
     this.reason = options.reason;
     this.fields = options.fields;
     this.issues = options.issues;
+    this.filename = options.filename;
+    this.index = options.index;
   }
 }
