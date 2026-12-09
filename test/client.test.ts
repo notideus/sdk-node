@@ -123,6 +123,28 @@ describe('ApiClient', () => {
     expect(err.fields).toBeUndefined();
   });
 
+  it('names the rejected file of an attachment error, index 0 included', async () => {
+    mockFetch(() =>
+      jsonResponse(400, {
+        error: {
+          code: 'blocked_type',
+          message: 'attachments with the .exe extension are not accepted',
+          fields: { attachments: 'blocked_type' },
+          filename: 'setup.exe',
+          index: 0
+        }
+      })
+    );
+    const client = new ApiClient({ apiKey: 'k', maxRetries: 0 });
+    const err: NotideusError = (await client
+      .request('POST', '/v1/emails', { body: {} })
+      .catch((e: unknown) => e)) as NotideusError;
+    expect(err.code).toBe('blocked_type');
+    expect(err.fields).toEqual({ attachments: 'blocked_type' });
+    expect(err.filename).toBe('setup.exe');
+    expect(err.index).toBe(0);
+  });
+
   it('leaves fields and issues undefined when absent, and ignores malformed ones', async () => {
     mockFetch(() => jsonResponse(404, { error: { code: 'list_not_found', message: 'list not found' } }));
     const client = new ApiClient({ apiKey: 'k', maxRetries: 0 });

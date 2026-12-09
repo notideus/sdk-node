@@ -51,9 +51,33 @@ Params and responses use snake_case exactly like the API. Payloads from the
 ### Emails
 
 ```ts
-await notideus.emails.send({ from, to, subject, html?, text?, template_id?, variables?, tags?, headers?, reply_to?, idempotency_key? });
+await notideus.emails.send({ from, to, subject, html?, text?, template_id?, variables?, tags?, headers?, reply_to?, attachments?, idempotency_key? });
 await notideus.emails.sendBatch([{ /* same shape */ }, …]); // up to 100
 ```
+
+Attach files with `attachments` — at most 10 per email, 10 MiB in total.
+`content` is the file's standard base64; omit `content_type` to let the API
+derive it from the filename extension:
+
+```ts
+import { readFileSync } from 'node:fs';
+
+await notideus.emails.send({
+  from: 'Acme Inc <noreply@acme.com>',
+  to: ['jane@example.com'],
+  subject: 'Your invoice',
+  html: '<p>Your invoice is attached.</p>',
+  attachments: [
+    { filename: 'facture.pdf', content: readFileSync('facture.pdf').toString('base64'), content_type: 'application/pdf' }
+  ]
+});
+```
+
+A rejected attachment throws a 400 `NotideusError` whose `code` (also in
+`err.fields.attachments`) is `too_many`, `too_large`, `empty`,
+`invalid_filename`, `blocked_type` or `invalid_content`. When the error is about
+one file, `err.filename` names it and `err.index` is its position in
+`attachments`.
 
 ### Automation events
 

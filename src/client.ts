@@ -2,7 +2,7 @@ import { NotideusError } from './errors.js';
 
 const DEFAULT_BASE_URL = 'https://api.notideus.io';
 const DEFAULT_TIMEOUT_MS = 30_000;
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 
 export interface ClientOptions {
   apiKey?: string;
@@ -161,15 +161,27 @@ export class ApiClient {
     let reason: string | undefined;
     let fields: Record<string, string> | undefined;
     let issues: string[] | undefined;
+    let filename: string | undefined;
+    let index: number | undefined;
     try {
       const parsed = (await response.json()) as {
-        error?: { code?: string; message?: string; reason?: string; fields?: unknown; issues?: unknown };
+        error?: {
+          code?: string;
+          message?: string;
+          reason?: string;
+          fields?: unknown;
+          issues?: unknown;
+          filename?: unknown;
+          index?: unknown;
+        };
       };
       if (parsed.error?.code) code = parsed.error.code;
       if (parsed.error?.message) message = parsed.error.message;
       if (typeof parsed.error?.reason === 'string') reason = parsed.error.reason;
       fields = parseFields(parsed.error?.fields);
       issues = parseIssues(parsed.error?.issues);
+      if (typeof parsed.error?.filename === 'string') filename = parsed.error.filename;
+      if (Number.isInteger(parsed.error?.index)) index = parsed.error?.index as number;
     } catch {
       // non-JSON error body — keep the defaults
     }
@@ -181,7 +193,9 @@ export class ApiClient {
       retryAfter: retryAfterHeader ? Number(retryAfterHeader) : undefined,
       reason,
       fields,
-      issues
+      issues,
+      filename,
+      index
     });
   }
 }
