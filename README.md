@@ -1,6 +1,7 @@
 # notideus
 
-Official Node.js SDK for the [Notideus](https://notideus.io) email API.
+Official Node.js SDK for the [Notideus](https://notideus.io) email and WhatsApp
+API.
 
 Zero runtime dependencies. Requires Node.js 18+ (global `fetch`). Ships ESM
 and CommonJS builds with TypeScript declarations.
@@ -301,6 +302,60 @@ const inbox = await notideus.inbound.messages.list({ q: 'billing' });
 const raw = await notideus.inbound.messages.raw(inbox.data[0].id); // { data, contentType, filename }
 ```
 
+### WhatsApp
+
+Messages go one at a time from a WhatsApp number connected to your workspace.
+The key needs `whatsapp:send`, and `whatsapp:read` to open files.
+
+```ts
+const { messages, sales } = notideus.whatsapp;
+
+const message = await messages.send({
+  to: '+33612345678',
+  template: { name: 'order_shipped', language: 'en', variables: { order_number: '1042' } },
+  idempotency_key: 'order-1042-shipped' // sent as the Idempotency-Key header
+});
+(await messages.get(message.id)).status; // 'queued', 'sent', 'delivered', 'read', 'failed'…
+
+// Within 24 hours of the person's last message:
+await messages.send({ to, text: 'Your parcel arrives tomorrow.' });
+await messages.send({ to, document: { url: 'https://acme.com/1042.pdf', filename: 'Invoice 1042.pdf', caption: 'Your invoice' } });
+await messages.send({ to, image: { content: readFileSync('shoe.png').toString('base64') } });
+await messages.send({ to, audio: { url: 'https://acme.com/hello.ogg', voice: true } });
+await messages.send({ to, text: 'When do you want it?', buttons: ['Today', 'Tomorrow'] });
+await messages.send({ to, text: 'Follow your parcel', link: { text: 'Open', url: 'https://acme.com/track/1042' } });
+await messages.send({ to, location: { latitude: 4.05, longitude: 9.7, name: 'Our shop' } });
+await messages.send({ to, contacts: [{ name: 'Ada Lovelace', phones: ['+33611111111'] }] });
+```
+
+A message holds one thing to send: a `template`, a `text`, a file, a `location`
+or `contacts`. Only a template can leave more than 24 hours after the person's
+last message; anything else then fails with 409 `wa_window_closed`. The
+[API reference](https://notideus.io/docs/api-reference/whatsapp-messages) lists
+the fields, the files WhatsApp accepts and the error codes.
+
+`id` in the `whatsapp.message.received` webhook lets you react to what a
+customer sent, or open its file:
+
+```ts
+await messages.react(id, '👍'); // '' takes the reaction back
+
+try {
+  const { data, contentType, filename } = await messages.file(id);
+} catch (err) {
+  if (err instanceof NotideusError && err.code === 'wa_media_pending') {
+    // still on its way from WhatsApp: try again in err.retryAfter seconds
+  }
+}
+```
+
+Send your orders to see what each campaign brings in. `sale` is null when the
+buyer is not in your WhatsApp audience, and a `reference` is recorded only once:
+
+```ts
+const { sale, created } = await sales.record({ to: '+33612345678', amount: 89.9, currency: 'EUR', reference: '1042' });
+```
+
 ### Hosted unsubscribe (token-based, unauthenticated)
 
 ```ts
@@ -338,8 +393,10 @@ try {
 
 Validation errors may carry `err.fields` (request field → error code, e.g.
 `{ 'conditions[0].operator': 'invalid' }` on `invalid_segment`), and
-`broadcast_not_ready` carries `err.issues` (the failing launch checks). Both
-are `undefined` when the API does not send them.
+`broadcast_not_ready` carries `err.issues` (the failing launch checks).
+`err.details` holds anything else the API says about the error, by name, e.g.
+`left`, `included` and `resets_at` on `wa_allowance_reached`. All three are
+`undefined` when the API does not send them.
 
 Batch sends never throw per item — inspect the results instead:
 
@@ -358,9 +415,9 @@ still throws.
 
 The SDK retries network errors, 5xx and 429 (honoring `Retry-After`) with
 exponential backoff — but only idempotent requests: reads/writes other than
-POST, and sends that include an `idempotency_key` (matching the API's replay
-semantics, so a retried send never double-sends). Set `maxRetries: 0` to
-disable.
+POST, sends that include an `idempotency_key` (matching the API's replay
+semantics, so a retried send never double-sends), and WhatsApp sales that have a
+`reference`. Set `maxRetries: 0` to disable. Downloads are never retried.
 
 ## Self-hosting / local development
 

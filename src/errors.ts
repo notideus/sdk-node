@@ -18,6 +18,11 @@ export interface NotideusErrorOptions {
    */
   filename?: string;
   index?: number;
+  /**
+   * Anything else the API says about the error, by name: e.g. `left`, `included`,
+   * `needed` and `resets_at` on wa_allowance_reached.
+   */
+  details?: Record<string, unknown>;
 }
 
 export class NotideusError extends Error {
@@ -29,6 +34,7 @@ export class NotideusError extends Error {
   readonly issues?: string[];
   readonly filename?: string;
   readonly index?: number;
+  readonly details?: Record<string, unknown>;
 
   constructor(options: NotideusErrorOptions) {
     super(options.message);
@@ -41,5 +47,6 @@ export class NotideusError extends Error {
     this.issues = options.issues;
     this.filename = options.filename;
     this.index = options.index;
+    this.details = options.details;
   }
 }
