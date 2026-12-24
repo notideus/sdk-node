@@ -9,6 +9,7 @@ import { PlansResource } from './resources/plans.js';
 import { SegmentsResource } from './resources/segments.js';
 import { UnsubscribeResource } from './resources/unsubscribe.js';
 import { WebhooksResource } from './resources/webhooks.js';
+import { WhatsAppResource } from './resources/whatsapp.js';
 
 export { NotideusError } from './errors.js';
 export type { BinaryResult, ClientOptions } from './client.js';
@@ -88,6 +89,21 @@ export type {
   WebhookEndpointStatus,
   WebhookEventDescriptor
 } from './types/webhook.js';
+export type {
+  RecordWhatsAppSaleParams,
+  RecordWhatsAppSaleResult,
+  SendWhatsAppMessageParams,
+  WhatsAppAudioFile,
+  WhatsAppContactCard,
+  WhatsAppFile,
+  WhatsAppLocation,
+  WhatsAppMediaFile,
+  WhatsAppMessage,
+  WhatsAppMessageStatus,
+  WhatsAppReaction,
+  WhatsAppSale,
+  WhatsAppTemplate
+} from './types/whatsapp.js';
 
 export class Notideus {
   private readonly client: ApiClient;
@@ -101,6 +117,7 @@ export class Notideus {
   readonly plans: PlansResource;
   readonly webhooks: WebhooksResource;
   readonly inbound: InboundResource;
+  readonly whatsapp: WhatsAppResource;
 
   constructor(apiKey?: string, options: Omit<ClientOptions, 'apiKey'> = {}) {
     this.client = new ApiClient({ ...options, apiKey });
@@ -114,5 +131,6 @@ export class Notideus {
     this.plans = new PlansResource(this.client);
     this.webhooks = new WebhooksResource(this.client);
     this.inbound = new InboundResource(this.client);
+    this.whatsapp = new WhatsAppResource(this.client);
   }
 }

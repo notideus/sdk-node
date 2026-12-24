@@ -1,13 +1,14 @@
 {
   "name": "notideus",
   "version": "2.2.0",
-  "description": "Official Node.js SDK for the Notideus email API",
+  "description": "Official Node.js SDK for the Notideus email and WhatsApp API",
   "keywords": [
     "notideus",
     "email",
     "email api",
     "transactional email",
     "marketing email",
+    "whatsapp",
     "sdk",
     "api client",
     "nodejs",
